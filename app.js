@@ -87,7 +87,7 @@ sysDark.addEventListener('change', () => { if (S.mode === 'auto') { applyTheme()
 
 /* ---------- thư viện đọc sách (nạp khi cần, được lưu offline bởi service worker) ---------- */
 const CDN = {
-  jszip: ['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'],
+  jszip: ['jszip.min.js', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'],
   epub: ['https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js', 'https://unpkg.com/epubjs@0.3.93/dist/epub.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/epub.js/0.3.88/epub.min.js'],
   pdf: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'],
   worker: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js']
@@ -727,7 +727,11 @@ async function restoreZip(file) {
   for (const x of data.books || []) {
     n++; toast(`Đang khôi phục ${n}/${data.books.length}…`, 120000);
     const local = st.books.find(b => b.sig === x.sig);
-    if (local) { mergeMeta(local, x); updated++; continue; }
+    if (local) {
+      const f = z.file('files/' + x.id + '.' + x.type);
+      if (f && !(await DB.get('files', local.id))) { await DB.put('files', { id: local.id, blob: new Blob([await f.async('arraybuffer')], { type: x.type === 'pdf' ? 'application/pdf' : 'application/epub+zip' }) }); local.stored = true; }
+      mergeMeta(local, x); updated++; continue;
+    }
     const entry = z.file('files/' + x.id + '.' + x.type); let blob = null;
     if (entry) blob = new Blob([await entry.async('arraybuffer')], { type: x.type === 'pdf' ? 'application/pdf' : 'application/epub+zip' });
     if (!blob && !x.url) continue;
@@ -817,7 +821,7 @@ async function showSettings() {
   });
   o.addEventListener('change', e => {
     const k = e.target.dataset && e.target.dataset.k; if (k && e.target.type === 'range') setSetting(k, e.target.value);
-    if (e.target.id === 'bk-in' && e.target.files[0]) { const f = e.target.files[0]; o.close(); restoreAny(f).catch(err => toast(err.message || 'Không khôi phục được', 6000)); }
+    if (e.target.id === 'bk-in' && e.target.files[0]) { const f = e.target.files[0]; o.close(); restoreAny(f).catch(err => toast('Không khôi phục được: ' + (err.message || err.name || err), 15000)); }
   });
   const bf = $('#bk-full', o); if (bf) bf.onclick = () => { o.close(); fullBackup(true); };
   const bs = $('#bk-books', o); if (bs) bs.onclick = () => { o.close(); fullBackup(false); };
