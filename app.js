@@ -717,12 +717,32 @@ async function restoreJson(file) {
   localStorage.setItem('tp11_restore', JSON.stringify(map)); applySettings(data.settings); flushPersist(); renderShelf();
   toast(`Khôi phục xong: ${applied} cuốn khớp, ${added} cuốn online, ${waiting} cuốn chờ bạn thêm lại file (tiến độ và ghi chú sẽ tự gắn vào).`, 8000);
 }
+/* đọc zip theo từng đoạn, không nạp cả file vào bộ nhớ */
+async function readZip(file) {
+  const view = async (a, b) => new DataView(await file.slice(a, b).arrayBuffer());
+  const base = Math.max(0, file.size - 65558), end = await view(base, file.size);
+  let e = end.byteLength - 22; while (e >= 0 && end.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('File zip bị thiếu hoặc hỏng');
+  const n = end.getUint16(e + 10, true), size = end.getUint32(e + 12, true), off = end.getUint32(e + 16, true);
+  const d = await view(off, off + size), files = {};
+  for (let i = 0, p = 0; i < n; i++) {
+    const method = d.getUint16(p + 10, true), len = d.getUint32(p + 20, true), nl = d.getUint16(p + 28, true), at = d.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(d.buffer, p + 46, nl));
+    files[name] = { name, dir: name.endsWith('/'), async async(type) {
+      const h = await view(at, at + 30), s = at + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+      let blob = file.slice(s, s + len);
+      if (method === 8) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+      return type === 'string' ? blob.text() : blob.arrayBuffer();
+    } };
+    p += 46 + nl + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
+  }
+  return { files, file: k => files[k] || null };
+}
 async function restoreZip(file) {
-  if (!window.JSZip) await loadScript(CDN.jszip, () => window.JSZip);
-  const z = await JSZip.loadAsync(file); const dj = z.file('data.json');
+  toast(`Đang đọc file (${Math.round(file.size / 1048576)} MB)… xin đừng thoát app`, 600000);
+  const z = await readZip(file); const dj = z.file('data.json');
   if (!dj) throw new Error('Đây không phải file sao lưu của Thư Phòng');
   const data = JSON.parse(await dj.async('string')); mergeShelves(data);
-  try { await window.tradaRestore(z); } catch (e) { console.warn(e); toast('Không khôi phục được giọng Trà Đá', 5000); }
   let added = 0, updated = 0, n = 0;
   for (const x of data.books || []) {
     n++; toast(`Đang khôi phục ${n}/${data.books.length}…`, 120000);
@@ -740,8 +760,10 @@ async function restoreZip(file) {
     if (blob) await DB.put('files', { id: rec.id, blob });
     await DB.put('books', rec); st.books.push(rec); added++;
   }
+  toast('Đang khôi phục giọng đọc…', 600000); let loiGiong = false; try { await window.tradaRestore(z); } catch (e) { console.warn(e); loiGiong = true; }
   TimeLog.merge(data.time); applySettings(data.settings); flushPersist(); renderShelf();
   toast(`Khôi phục xong: thêm ${added} cuốn, cập nhật ${updated} cuốn.`, 6000);
+  if (loiGiong) toast('Đã khôi phục sách, nhưng không khôi phục được giọng Trà Đá', 10000);
 }
 async function restoreAny(file) {
   const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
