@@ -36,6 +36,10 @@
       return { T, tts };
     })().catch(e => { loading = null; throw e; }));
   }
+  function baoLoi(e) {
+    const o = openLayer(`<h3>Không tải được giọng Trà Đá</h3><p>${navigator.onLine ? 'Máy đang có mạng, nên có thể trang của tác giả đã đổi hoặc ngừng chia sẻ file, hoặc mạng chập chờn. Hãy thử lại sau; nếu vẫn lỗi, chụp màn hình này để sửa app.' : 'Máy đang mất mạng. Bật mạng rồi chọn lại giọng Trà Đá.'}</p><p class="small">Chi tiết: ${esc(e.message || String(e))}</p><p class="small">App vẫn đọc được bằng giọng máy.</p><button class="btn solid wide" data-close>Đã hiểu</button>`, { center: true });
+    o.addEventListener('click', ev => { if (ev.target.closest('[data-close]')) o.close(); });
+  }
   const mode = () => { const p = $('#audio'); if (p) p.classList.toggle('td', !!use()); };
   /* mỗi lần chỉ tạo một câu; giữ vài câu gần nhất để đọc trước */
   function make(text) {
@@ -65,6 +69,7 @@
   stopSpeech = () => { halt(); sysStop(); };
   speakCurrent = () => {
     mode();
+    if (A.hetGio && Date.now() >= A.hetGio) { A.hetGio = 0; pauseAudio(); toast('Đã hết giờ hẹn, tạm dừng đọc'); return; }
     if (!use()) { halt(); return sysSpeak(); }
     if (!A.playing) return;
     const text = A.sents[A.sent]; if (text == null) { advanceUnit(); return; }
@@ -85,34 +90,8 @@
     }).catch(e => {
       console.warn(e); if (my !== A.gen) return;
       broken = true; playing = ''; mode();
-      toast('Trà Đá lỗi: ' + e.message + '. Chuyển về giọng máy.', 8000); sysSpeak();
+      baoLoi(e); sysSpeak();
     });
-  };
-  /* sao lưu / khôi phục giọng Trà Đá: cất đúng địa chỉ mà bộ đọc sẽ tìm */
-  const HF = CFG.replace('config.json', ''), full = p => new URL(p, location.href).href;
-  async function grab(c, local, remote) {
-    let r = await c.match(full(local));
-    if (!r) { r = await fetch(local).catch(() => null); if (!r || !r.ok) r = null; }
-    if (!r && remote) r = (await c.match(remote)) || (await fetch(remote));
-    if (!r || !r.ok) throw new Error('Thiếu ' + local);
-    await c.put(full(local), r.clone());
-    return r;
-  }
-  window.tradaBackup = async z => {
-    const c = await caches.open('thuphong11-model'), files = {};
-    const add = async (local, remote) => { files[local] = await (await grab(c, local, remote)).arrayBuffer(); return files[local]; };
-    const cfg = JSON.parse(new TextDecoder().decode(await add('trada/model/config.json', CFG)));
-    await add('trada/trada-int8.bin'); await add('trada/voices.json');
-    const q = (cfg.int8 && cfg.int8.onnx) || {};
-    for (const n of ['enc', cfg.fast ? 'cfm2' : 'cfm', 'dec']) { const p = q[n] || `onnx/${n}.onnx`; await add('trada/model/' + p, HF + p); }
-    for (const [p, data] of Object.entries(files)) z.file('giong/' + p, data, { compression: 'STORE' });
-  };
-  window.tradaRestore = async z => {
-    const list = Object.values(z.files).filter(f => !f.dir && f.name.startsWith('giong/trada/'));
-    if (!list.length) return;
-    const c = await caches.open('thuphong11-model');
-    for (const f of list) await c.put(full(f.name.slice(6)), new Response(await f.async('arraybuffer')));
-    try { await navigator.storage.persist(); } catch (e) { }
   };
   const GROUPS = [['Trà Đá · Giọng nữ', [['tra-da-nu', 'Nữ'], ['tra-da-nu-am', 'Nữ ấm'], ['ban-tin-nu', 'Nữ bản tin']]],
     ['Trà Đá · Giọng nam', [['tra-da-nam', 'Nam'], ['tra-da-nam-tram', 'Nam trầm'], ['ke-chuyen-nam', 'Nam kể chuyện']]]];
@@ -130,7 +109,7 @@
         S.trada = sel.value; broken = false; saveS(); halt(); sysStop(); mode();
         if (S.trada) {
           unlock(); try { navigator.storage.persist(); } catch (e) { }
-          load().then(() => toast('Giọng Trà Đá đã sẵn sàng')).catch(e => toast(e.message, 8000));
+          load().then(() => toast('Giọng Trà Đá đã sẵn sàng')).catch(baoLoi);
         }
         if (A.playing) speakCurrent();
       };

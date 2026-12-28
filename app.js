@@ -658,7 +658,7 @@ async function quickBackup() {
   S.lastBackup = Date.now(); saveS(); renderShelf();
   deliverFile(blob, 'thu-phong-sao-luu-nhanh.json', 'Sao lưu nhanh sẵn sàng');
 }
-async function fullBackup(giong = true) {
+async function fullBackup() {
   if (!st.books.length) { toast('Chưa có sách để sao lưu'); return; }
   try { if (!window.JSZip) await loadScript(CDN.jszip, () => window.JSZip); } catch (e) { toast(e.message, 5000); return; }
   try {
@@ -670,12 +670,10 @@ async function fullBackup(giong = true) {
       const f = await DB.get('files', b.id);
       if (f && f.blob) z.file('files/' + b.id + '.' + b.type, f.blob, { compression: 'STORE' });
     }
-    let thieu = false;
-    if (giong) try { toast('Đang gói giọng Trà Đá…', 120000); await window.tradaBackup(z); } catch (e) { console.warn(e); thieu = true; }
     toast('Đang tạo file zip, có thể mất vài chục giây…', 120000);
     const blob = await z.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true });
     S.lastBackup = Date.now(); saveS(); renderShelf();
-    deliverFile(blob, (giong ? 'thu-phong-sach-va-giong-' : 'thu-phong-sach-') + new Date().toISOString().slice(0, 10) + '.zip', !giong ? 'Sao lưu sách sẵn sàng' : thieu ? 'Đã sao lưu, nhưng THIẾU giọng Trà Đá' : 'Sao lưu sách + giọng sẵn sàng');
+    deliverFile(blob, 'thu-phong-sach-' + new Date().toISOString().slice(0, 10) + '.zip', 'Sao lưu sách và tiến độ đọc sẵn sàng');
     $('#toast').hidden = true;
   } catch (err) { console.error(err); toast('Không tạo được file sao lưu (có thể thiếu bộ nhớ). Thử sao lưu nhanh hoặc từng ít sách một.', 7000); }
 }
@@ -760,10 +758,8 @@ async function restoreZip(file) {
     if (blob) await DB.put('files', { id: rec.id, blob });
     await DB.put('books', rec); st.books.push(rec); added++;
   }
-  toast('Đang khôi phục giọng đọc…', 600000); let loiGiong = false; try { await window.tradaRestore(z); } catch (e) { console.warn(e); loiGiong = true; }
   TimeLog.merge(data.time); applySettings(data.settings); flushPersist(); renderShelf();
   toast(`Khôi phục xong: thêm ${added} cuốn, cập nhật ${updated} cuốn.`, 6000);
-  if (loiGiong) toast('Đã khôi phục sách, nhưng không khôi phục được giọng Trà Đá', 10000);
 }
 async function restoreAny(file) {
   const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
@@ -822,8 +818,7 @@ async function showSettings() {
     <div class="grp"><label>Hiệu ứng lật</label>${seg('anim', [['flip', 'Lật'], ['slide', 'Trượt'], ['fade', 'Mờ'], ['none', 'Tắt']])}</div>
     ${!R.b ? `<hr class="hr"><h4 style="margin:0 0 8px;font-size:18px">Sao lưu & khôi phục</h4><div class="grp">
       <p class="small" id="st-info">Đang kiểm tra dung lượng…</p>
-      <button class="btn solid wide" id="bk-full">Sao lưu đầy đủ (sách + giọng)</button>
-      <button class="btn wide" id="bk-books">Sao lưu đầy đủ (sách)</button>
+      <button class="btn solid wide" id="bk-full">Sao lưu (sách + tiến độ đọc)</button>
       <label class="btn wide filebtn">Khôi phục<input type="file" id="bk-in" accept=".zip,.json,application/zip,application/json"></label>
       <p class="small" style="margin-top:8px">${S.lastBackup ? 'Sao lưu gần nhất: ' + new Date(S.lastBackup).toLocaleString('vi-VN') : 'Bạn chưa sao lưu lần nào'}</p></div>` : ''}
     <button class="btn solid wide" data-close>Xong</button>`);
@@ -845,8 +840,7 @@ async function showSettings() {
     const k = e.target.dataset && e.target.dataset.k; if (k && e.target.type === 'range') setSetting(k, e.target.value);
     if (e.target.id === 'bk-in' && e.target.files[0]) { const f = e.target.files[0]; o.close(); restoreAny(f).catch(err => toast('Không khôi phục được: ' + (err.message || err.name || err), 15000)); }
   });
-  const bf = $('#bk-full', o); if (bf) bf.onclick = () => { o.close(); fullBackup(true); };
-  const bs = $('#bk-books', o); if (bs) bs.onclick = () => { o.close(); fullBackup(false); };
+  const bf = $('#bk-full', o); if (bf) bf.onclick = () => { o.close(); fullBackup(); };
   const bq = $('#bk-quick', o); if (bq) bq.onclick = () => { o.close(); quickBackup(); };
   const info = $('#st-info', o);
   if (info) {
@@ -1865,7 +1859,7 @@ function buildAudioPanel() {
       <div class="chips" id="a-rate">${[0.75, 1, 1.25, 1.5, 1.75, 2].map(r => `<button data-r="${r}">${r}×</button>`).join('')}</div>
       <div class="chips" id="a-pitch">${[[0.8, 'Trầm'], [0.9, 'Trầm nhẹ'], [1, 'Thường'], [1.1, 'Cao nhẹ'], [1.2, 'Cao']].map(([v, l]) => `<button data-p="${v}">${l}</button>`).join('')}</div>
       <div class="row2"><select id="a-voice" aria-label="Giọng đọc"></select>
-      <select id="a-sleep" aria-label="Hẹn giờ tắt"><option value="0">Hẹn giờ tắt</option><option value="15">15 phút</option><option value="30">30 phút</option><option value="45">45 phút</option><option value="60">60 phút</option></select></div>
+      <select id="a-sleep" aria-label="Hẹn giờ tắt"><option value="0">Hẹn giờ tắt</option><option value="15">15 phút</option><option value="30">30 phút</option><option value="45">45 phút</option><option value="60">60 phút</option><option value="-1">Tự đặt…</option></select></div>
       <p class="small" id="a-hint" hidden style="margin:8px 0 0">iPhone chỉ cho app dùng các giọng tiếng Việt đã cài trong máy. Muốn thêm giọng hoặc bản tự nhiên hơn: Cài đặt › Trợ năng › Nội dung được đọc › Giọng nói › Tiếng Việt, rồi tải các giọng có chữ “Nâng cao” hoặc “Cao cấp” nếu có. Có thể chỉnh độ Trầm/Cao ở trên để đổi sắc giọng.</p>
       <label class="small" style="display:flex;gap:8px;align-items:center;margin:10px 0 0"><input type="checkbox" id="a-skip"> Tự bỏ qua mục lục, lời cảm ơn, bản quyền và số trang</label>
       <button class="btn wide" data-a="sync">Nghe từ trang đang đọc</button></div>`;
@@ -1886,9 +1880,20 @@ function buildAudioPanel() {
   seek.onchange = () => { A.sent = +seek.value; saveAudio(); if (A.playing) speakCurrent(); else renderAudio(); };
   $('#a-skip', p).checked = !!S.skip; $('#a-skip', p).onchange = e => { S.skip = e.target.checked; saveS(); A.cache = new Map(); };
   $('#a-voice', p).onchange = e => { S.voices[A.lang.slice(0, 2).toLowerCase()] = e.target.value; saveS(); if (A.playing) speakCurrent(); };
-  $('#a-sleep', p).onchange = e => {
-    clearTimeout(A.timer); const m = +e.target.value;
-    if (m) { A.timer = setTimeout(() => { pauseAudio(); toast('Đã hết giờ hẹn, tạm dừng đọc'); }, m * 60000); toast(`Sẽ tự dừng sau ${m} phút`); }
+  const hen = m => {
+    clearTimeout(A.timer); A.hetGio = 0; if (!m) return;
+    A.hetGio = Date.now() + m * 60000;
+    A.timer = setTimeout(() => { A.hetGio = 0; pauseAudio(); toast('Đã hết giờ hẹn, tạm dừng đọc'); }, m * 60000); toast(`Sẽ tự dừng sau ${m} phút`);
+  };
+  const tu = document.createElement('div'); tu.hidden = true; tu.style.cssText = 'display:none;gap:8px;margin-top:8px';
+  tu.innerHTML = '<input type="number" inputmode="numeric" min="1" max="600" placeholder="Số phút" aria-label="Số phút hẹn giờ" style="flex:1;min-width:0;font-size:16px;padding:8px"><button class="btn">Hẹn</button>';
+  const chon = $('#a-sleep', p); chon.parentElement.insertAdjacentElement('afterend', tu);
+  const mo = on => { tu.hidden = !on; tu.style.display = on ? 'flex' : 'none'; };
+  chon.onchange = () => { const m = +chon.value; mo(m < 0); if (m >= 0) hen(m); else $('input', tu).focus(); };
+  $('button', tu).onclick = () => {
+    const m = Math.round(+$('input', tu).value);
+    if (!(m >= 1 && m <= 600)) return toast('Nhập số phút từ 1 đến 600');
+    hen(m); chon.options[chon.selectedIndex].textContent = `Tự đặt: ${m} phút`; mo(false);
   };
   fillVoices(); renderAudio();
 }
